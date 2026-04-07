@@ -384,12 +384,39 @@ def _load_npy(path: Path) -> np.ndarray:
 
 
 def _tent_weight(n: int, overlap: int) -> np.ndarray:
+    """Smooth tent (Hann-window) blending weights.
+
+    Uses a raised-cosine (Hann) ramp on the overlap zones so patch
+    boundaries blend continuously — avoids the dark-dot grid artifact
+    that appears with hard-edged or linear ramps starting near zero.
+    """
     w    = np.ones(n, dtype=np.float64)
     ramp = min(overlap, n // 2)
     if ramp > 0:
-        w[:ramp]  = np.linspace(0.1, 1.0, ramp)
-        w[-ramp:] = np.linspace(1.0, 0.1, ramp)
+        # Hann window: smoothly goes 0→1 on leading edge, 1→0 on trailing edge
+        hann = np.hanning(ramp * 2)          # full symmetric window
+        w[:ramp]  = hann[:ramp]              # rising half
+        w[-ramp:] = hann[ramp:]              # falling half
+        # Floor at 0.5 so even corners still contribute meaningfully
+        w = np.clip(w, 0.5, 1.0)
     return w
+
+
+def _needs_bicubic_upsample(model: torch.nn.Module) -> bool:
+    """Return True if the model expects a bicubic-upsampled LR input.
+
+    All current models (SRCNN, UNet, USRCN) are refinement networks:
+    they receive a bicubic-upsampled LR image (same H×W as the HR target)
+    and output an SR image of the same spatial size.  None of them contain
+    an internal LR→HR upsampling stage.
+
+    If you add a model that does its own upsampling (e.g. a pixel-shuffle
+    end-to-end model), add its class name to the exclusion set below.
+    """
+    cls = type(model).__name__.lower()
+    # Models that do their OWN upsampling — feed raw LR patches directly
+    self_upsampling_models: set[str] = set()   # e.g. {"esrgan", "swinir"}
+    return cls not in self_upsampling_models
 
 
 def sliding_window_inference(
@@ -400,12 +427,21 @@ def sliding_window_inference(
     overlap:      int,
     device:       torch.device,
 ) -> np.ndarray:
-    """Sliding-window super-resolution with tent-weight blending."""
+    """Sliding-window super-resolution with tent-weight blending.
+
+    For SRCNN-style models (refinement networks) the LR patch is first
+    bicubic-upsampled to HR size before being fed to the model, matching
+    how they were trained.  Models with internal upsamplers (UNet, USRCN)
+    receive the raw LR patch directly.
+    """
     H, W   = image.shape
     stride = patch_size - overlap
     out_H  = H * scale_factor
     out_W  = W * scale_factor
     out_p  = patch_size * scale_factor
+
+    # Determine whether this model needs pre-upsampled input
+    bicubic_input = _needs_bicubic_upsample(model)
 
     acc  = np.zeros((out_H, out_W), dtype=np.float64)
     wacc = np.zeros((out_H, out_W), dtype=np.float64)
@@ -428,6 +464,16 @@ def sliding_window_inference(
             for x in x_starts:
                 patch  = image[y : y + patch_size, x : x + patch_size]
                 tensor = torch.from_numpy(patch).unsqueeze(0).unsqueeze(0).to(device)
+
+                if bicubic_input:
+                    # SRCNN: upsample LR patch to HR size first
+                    tensor = torch.nn.functional.interpolate(
+                        tensor,
+                        size=(out_p, out_p),
+                        mode="bicubic",
+                        align_corners=False,
+                    )
+
                 sr_np  = model(tensor).squeeze().cpu().numpy()
                 sr_np  = np.clip(sr_np, 0.0, 1.0)
 

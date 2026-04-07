@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.whl
+
+# Virtual Environments
+venv/
+env/
+.env/
+.venv/
+ENV/
+
+# Distribution / Packaging
+.Python
+pip-wheel-metadata/
+MANIFEST
+
+# Jupyter Notebooks
+.ipynb_checkpoints/
+*.ipynb
+
+# Data — large files go to cloud storage, not git
+data/raw/
+data/processed/
+data/patches/
+*.tif
+*.tiff
+*.h5
+*.hdf5
+*.npy
+*.npz
+
+# ML Outputs
+outputs/checkpoints/
+outputs/results/
+outputs/logs/
+
+# TensorBoard
+runs/
+events.out.tfevents*
+
+# Weights & Biases
+wandb/
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment Variables
+.env
+*.env.*
+
+# Coverage
+.coverage
+htmlcov/
+.pytest_cache/
+
+*.zip
+*__init__.py
+*.pth
+*.pt

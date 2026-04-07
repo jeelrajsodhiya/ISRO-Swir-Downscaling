@@ -1,0 +1,149 @@
+# ============================================================
+# config.yaml — Central configuration for SWIR Super-Resolution
+# ============================================================
+# Modify this file to control paths, hyperparameters, and
+# model selection without touching any source code.
+
+# ----------------------------------------------------------
+# Paths
+# ----------------------------------------------------------
+paths:
+  raw_data_dir: "data/raw"           # Original SWIR satellite imagery
+  processed_dir: "data/processed"    # Preprocessed / normalised images
+  patch_dir: "data/patches"          # HR / LR patch pairs
+  checkpoint_dir: "outputs/checkpoints"
+  log_dir: "outputs/logs"
+  results_dir: "outputs/results"
+
+# ----------------------------------------------------------
+# Data / Patch Generation
+# ----------------------------------------------------------
+data:
+  patch_size: 64          # Size of high-resolution patch (pixels)
+  scale_factor: 4         # Upscaling factor (HR = LR × scale_factor)
+  stride: 32              # Stride used when extracting patches
+  val_split: 0.15         # Fraction of patches used for validation
+  test_split: 0.10        # Fraction of patches used for testing
+  num_workers: 4          # DataLoader worker threads
+  pin_memory: true        # Speed up GPU transfers
+
+# ----------------------------------------------------------
+# Training
+# ----------------------------------------------------------
+training:
+  epochs: 5
+  batch_size: 16
+  learning_rate: 1.0e-4
+  weight_decay: 1.0e-5
+  scheduler: "cosine"      # Options: "cosine" | "step" | "plateau"
+  lr_step_size: 30         # (step scheduler) decay every N epochs
+  lr_gamma: 0.5            # (step scheduler) decay factor
+  seed: 42
+  amp: true                # Automatic Mixed Precision (fp16)
+  gradient_clip: 1.0       # 0 = disabled
+
+# ----------------------------------------------------------
+# Loss
+# ----------------------------------------------------------
+loss:
+  l1_weight: 1.0           # Weight for L1 Loss
+  ssim_weight: 1.0         # Weight for SSIM Loss
+
+  # Perceptual loss (used when loss_type: "perceptual" or in GAN training)
+  perceptual:
+    layer_weights:
+      relu2_2: 1.0
+      relu3_3: 0.5
+    pixel_weight: 0.1      # Additional pixel-wise L1 component
+    pretrained: true       # Use ImageNet-pretrained VGG16
+
+# ----------------------------------------------------------
+# GAN Training (used by train_gan.py)
+# ----------------------------------------------------------
+gan:
+  g_lr: 1.0e-4             # Generator learning rate
+  d_lr: 1.0e-4             # Discriminator learning rate
+  lambda_adversarial: 0.005  # Weight for RaGAN adversarial loss
+  lambda_pixel: 0.01       # Weight for pixel-wise L1 loss
+  lambda_perceptual: 1.0   # Weight for perceptual (VGG) loss
+  d_update_freq: 1         # Update D every N generator steps
+  pretrain_epochs: 5       # Pixel-only warm-start epochs before GAN kick-in
+
+# ----------------------------------------------------------
+# Multi-band SWIR
+# ----------------------------------------------------------
+multiband:
+  enabled: false           # Set true to use MultibandSWIRDataset
+  bands: [0, 1]            # Band indices to use (null = all)
+  normalise: false         # Per-band per-sample normalisation
+
+# ----------------------------------------------------------
+# Model
+# ----------------------------------------------------------
+model:
+  name: "unet"             # Options: "srcnn" | "unet"  ← change to switch
+  in_channels: 1           # SWIR is single-band
+  out_channels: 1
+  base_filters: 64         # Base channel count (shared by SRCNN f1 and UNet)
+
+  # ── SRCNN-specific ──────────────────────────────────────
+  srcnn:
+    f1: 64                 # Filters in feature extraction layer
+    f2: 32                 # Filters in non-linear mapping layer(s)
+    extra_layers: 0        # Additional 3×3 mapping layers (0 = original paper)
+
+  # ── UNet-specific ───────────────────────────────────────
+  unet:
+    depth: 3               # Encoder stages (2=fast, 3=balanced, 4=deepest)
+    upsample_mode: "interpolate"  # "interpolate" | "pixelshuffle"
+    use_attention: false   # SE channel attention gates on skip paths
+    residual_learning: true  # Output = LR_bicubic + U-Net(LR_bicubic)
+
+  # ── USRCN-specific ──────────────────────────────────────
+  usrcn:
+    depth: 3               # Matching encoder stages
+    use_attention: true    # Non-local self-attention block toggle
+    lightweight: false     # Halves channel base size
+    upsample_mode: "pixelshuffle" # Typically pixelshuffle is better explicitly
+    residual_learning: true
+
+  # ── ESRGAN-specific ──────────────────────────────────────
+  esrgan:
+    num_features: 64       # Trunk channel width
+    num_rrdb: 16           # Number of RRDB blocks (paper uses 23 for best quality)
+    growth: 32             # DenseBlock growth channels
+
+  # ── SwinIR-specific ──────────────────────────────────────
+  swinir:
+    embed_dim: 60          # Token embedding dimension
+    num_rstb: 4            # Residual Swin Transformer Blocks
+    rstb_depth: 6          # Swin Transformer Layers per RSTB
+    window_size: 8         # Attention window (input must be divisible by this)
+    num_heads: 6           # Attention heads
+    mlp_ratio: 2.0         # MLP expansion ratio
+    input_size: [64, 64]   # Expected LR patch size (H, W)
+
+# ----------------------------------------------------------
+# Evaluation
+# ----------------------------------------------------------
+evaluation:
+  metrics:
+    - "psnr"
+    - "ssim"
+  save_images: true        # Save SR output images during evaluation
+
+# ----------------------------------------------------------
+# Logging
+# ----------------------------------------------------------
+logging:
+  use_tensorboard: true
+  log_interval: 10         # Log every N batches
+  save_best_only: true     # Only checkpoint when val metric improves
+
+  # Weights & Biases (optional — requires: pip install wandb && wandb login)
+  use_wandb: false
+  wandb_project: "swir-super-resolution"
+  wandb_entity: null       # Your W&B team/username (null = personal)
+  wandb_run_name: null     # null = auto-generated
+  wandb_tags: ["srcnn", "swir", "isro"]
+  wandb_notes: "SWIR super-resolution training run"

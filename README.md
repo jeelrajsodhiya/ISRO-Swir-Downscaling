@@ -1,35 +1,33 @@
 # 🛰️ SWIR Satellite Image Super-Resolution
 
-A modular, research-grade PyTorch project for enhancing the spatial resolution
-of **Short-Wave Infrared (SWIR)** satellite imagery using deep learning.
+A modular PyTorch pipeline for enhancing the spatial resolution of
+**Short-Wave Infrared (SWIR)** satellite imagery (INSAT-3DR) using deep learning.
 
 ---
 
 ## 📖 Project Overview
 
 Satellite SWIR bands typically have lower spatial resolution than visible bands.
-This project provides a clean training pipeline that can super-resolve single-band
-SWIR imagery by a configurable scale factor (e.g., ×4) using:
+This project trains and evaluates three super-resolution models on single-band
+SWIR imagery at a configurable scale factor (default **×4**):
 
 | Model | Description |
 |-------|-------------|
-| **SRCNN** | Super-Resolution CNN — fast, lightweight baseline (✅ trained) |
-| **U-Net** | Encoder-decoder with skip connections — stronger context |
-| **USRCN** | U-Net variant with self-attention |
-| **ESRGAN** | Enhanced SRGAN with RRDB blocks — perceptual quality |
-| **SwinIR** | Swin Transformer hybrid — state-of-the-art |
+| **SRCNN** | Super-Resolution CNN — lightweight 3-layer baseline (Dong et al. 2014) |
+| **U-Net** | Encoder-decoder with skip connections and residual learning |
+| **USRCN** | U-Net variant with self-attention at the bottleneck |
+
+All three are **refinement networks**: they receive a bicubic-upsampled LR image
+(same spatial size as the HR target) and learn to sharpen it.
 
 **Key capabilities:**
-- Patch-based training on INSAT-3DR HDF5 / GeoTIFF imagery
+- Sequential training of all 3 models via a single `train_all.py` script
+- Patch-based training on INSAT-3DR HDF5 imagery
+- Sliding-window inference with tent-weight (Hann) blending
 - PSNR & SSIM evaluation
-- TensorBoard training curves
-- Side-by-side LR / SR / HR visualisation
 - AMP (fp16) training for GPU efficiency
-- Perceptual (VGG16) loss for sharpness
-- GAN-based adversarial training (ESRGAN / RaGAN)
-- Multi-band SWIR support
-- Weights & Biases experiment tracking
-- Fully config-file driven — no source code changes needed to switch models
+- Side-by-side LR / SR / difference visualisation saved as PNG
+- Fully config-file driven — no source code changes needed
 
 ---
 
@@ -42,86 +40,74 @@ project isro/
 │   └── config.yaml            # Central config (paths, training, model)
 │
 ├── data/
-│   ├── raw/                   # Raw GeoTIFF SWIR files → git-ignored
+│   ├── raw/                   # Raw INSAT-3DR HDF5 files → git-ignored
 │   ├── processed/             # Preprocessed NumPy arrays → git-ignored
 │   └── patches/               # HDF5 HR/LR patch pairs → git-ignored
 │
 ├── src/
 │   ├── data/
-│   │   ├── preprocess.py      # Load & normalise GeoTIFFs
+│   │   ├── preprocess.py      # Load & normalise HDF5/GeoTIFF files
 │   │   ├── patch_generator.py # Extract & save HR/LR patch pairs
 │   │   └── dataset.py         # PyTorch Dataset + DataLoader factory
 │   │
 │   ├── models/
 │   │   ├── srcnn.py           # SRCNN architecture
 │   │   ├── unet.py            # U-Net architecture
+│   │   ├── usrcn.py           # USRCN (U-Net + self-attention)
 │   │   └── __init__.py        # Model registry + build_model()
 │   │
 │   ├── training/
-│   │   ├── trainer.py         # Training loop (Trainer class)
-│   │   └── losses.py          # Loss functions + build_loss()
-│   │
-│   ├── evaluation/
-│   │   └── metrics.py         # PSNR, SSIM, full evaluate()
-│   │
-│   ├── visualization/
-│   │   └── plot_results.py    # Comparison plots + training curves
+│   │   ├── engine.py          # train_one_epoch() & validate()
+│   │   └── loss.py            # L1 + SSIM combined loss
 │   │
 │   └── utils/
 │       ├── config_loader.py   # OmegaConf YAML loader
-│       ├── logger.py          # Consistent logging setup
+│       ├── logger.py          # Logging setup
 │       ├── seed.py            # Reproducibility seed setter
 │       └── checkpoint.py      # Save / load model checkpoints
 │
 ├── outputs/
-│   ├── checkpoints/           # Saved .pth files
-│   ├── logs/                  # Training logs + TensorBoard events
-│   └── results/               # Saved comparison figures
+│   ├── checkpoints/
+│   │   ├── srcnn/             # best.pth, latest.pth
+│   │   ├── unet/              # best.pth, latest.pth
+│   │   └── usrcn/             # best.pth, latest.pth
+│   ├── predictions/
+│   │   ├── srcnn/             # <stem>_sr.npy, <stem>_comparison.png
+│   │   ├── unet/
+│   │   └── usrcn/
+│   ├── logs/
+│   │   └── train_all.log
+│   └── results/
+│       ├── training_metrics.json
+│       └── prediction_manifest.json
 │
-├── tests/
-│   ├── test_metrics.py        # PSNR & SSIM unit tests
-│   ├── test_models.py         # Model forward-pass smoke tests
-│   └── test_patch_generator.py # Patch extraction unit tests
-│
-├── notebooks/                 # Exploratory Jupyter notebooks
-├── train.py                   # ✅ Main training entry point
+├── tests/                     # Unit tests
+├── train_all.py               # ✅ Main entry point — train & predict all models
+├── configs/config.yaml
 ├── requirements.txt
 └── .gitignore
 ```
 
 ---
 
-## ⚙️ Setup Instructions
+## ⚙️ Setup
 
-### 1. Clone the repository
+### 1. Create conda environment
 
 ```bash
-git clone <your-repo-url>
-cd "project isro"
+conda create -n isro python=3.10
+conda activate isro
 ```
 
-### 2. Create a virtual environment
+### 2. Install dependencies
 
 ```bash
-python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# macOS / Linux
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
-pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 4. Verify GPU availability (optional but recommended)
+### 3. Verify GPU availability
 
-```python
+```bash
 python -c "import torch; print(torch.cuda.is_available())"
 ```
 
@@ -131,23 +117,15 @@ python -c "import torch; print(torch.cuda.is_available())"
 
 ### Step 1 — Place raw SWIR imagery
 
-Copy your `.tif` GeoTIFF files into `data/raw/`.
+Copy your INSAT-3DR `.h5` files into `data/raw/`.
 
-### Step 2 — Preprocess
-
-```bash
-python -m src.data.preprocess --config configs/config.yaml
-```
-
-> Normalises each GeoTIFF and saves `.npy` files to `data/processed/`.
-
-### Step 3 — Generate patches
+### Step 2 — Generate patches
 
 ```bash
-# Generate training patches
+# Training patches
 python -m src.data.patch_generator --config configs/config.yaml --split train
 
-# Generate validation patches
+# Validation patches
 python -m src.data.patch_generator --config configs/config.yaml --split val
 ```
 
@@ -155,44 +133,104 @@ python -m src.data.patch_generator --config configs/config.yaml --split val
 
 ---
 
-## 🚀 How to Run Training
+## 🚀 Training & Prediction — `train_all.py`
 
-### Basic training (uses config defaults)
+`train_all.py` is the single entry point. It trains models sequentially and
+then runs sliding-window inference on all `.h5` files in `data/raw/`.
 
-```bash
-python train.py
-```
-
-### Specify a custom config
+### Train all 3 models (default — 10 / 3 / 3 epochs)
 
 ```bash
-python train.py --config configs/config.yaml
+python train_all.py
 ```
 
-### Switch to U-Net
-
-Edit `configs/config.yaml`:
-```yaml
-model:
-  name: "unet"
-```
-
-Then run:
-```bash
-python train.py
-```
-
-### Resume from a checkpoint
+### Train a single model
 
 ```bash
-python train.py --resume outputs/checkpoints/best.pth
+python train_all.py --models srcnn
+python train_all.py --models unet
+python train_all.py --models usrcn
 ```
 
-### Monitor with TensorBoard
+### Train a subset of models
 
 ```bash
-tensorboard --logdir outputs/logs
+python train_all.py --models srcnn unet
 ```
+
+### Prediction only (skip training — needs existing checkpoints)
+
+```bash
+# All 3 models
+python train_all.py --skip-train
+
+# Single model
+python train_all.py --models srcnn --skip-train
+python train_all.py --models unet  --skip-train
+python train_all.py --models usrcn --skip-train
+```
+
+### Predict on a specific file or folder
+
+```bash
+# Single HDF5 file
+python train_all.py --models srcnn --skip-train --predict-input "data/raw/your_file.h5"
+
+# Folder of .npy files
+python train_all.py --models srcnn --skip-train --predict-input "data/processed/"
+```
+
+### Override epochs
+
+```bash
+python train_all.py --epochs 20
+```
+
+### Training only (skip prediction)
+
+```bash
+python train_all.py --skip-predict
+```
+
+### Inference patch settings
+
+```bash
+# Recommended: overlap = half of patch-size to minimise boundary artefacts
+python train_all.py --skip-train --patch-size 64 --overlap 32
+```
+
+---
+
+## ⚡ Key Configuration (`configs/config.yaml`)
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `data.patch_size` | `64` | HR patch size (pixels) |
+| `data.scale_factor` | `4` | Upscaling factor |
+| `data.stride` | `32` | Patch extraction stride |
+| `training.epochs` | `5` | Global default epochs |
+| `training.batch_size` | `16` | Global default batch size |
+| `training.learning_rate` | `1e-4` | Initial learning rate |
+| `training.amp` | `true` | Mixed-precision (fp16) |
+| `training.scheduler` | `cosine` | `cosine` / `step` / `plateau` |
+| `model_training.srcnn.epochs` | `10` | SRCNN-specific epoch override |
+| `model_training.unet.epochs` | `3` | UNet-specific epoch override |
+| `model_training.usrcn.epochs` | `3` | USRCN-specific epoch override |
+
+Per-model overrides under `model_training.<name>` take priority over the
+global `training` block. CLI `--epochs` takes the highest priority.
+
+---
+
+## 📊 Evaluation Metrics
+
+| Metric | Description |
+|--------|-------------|
+| **PSNR** | Peak Signal-to-Noise Ratio (higher = better, dB) |
+| **SSIM** | Structural Similarity Index (0–1, higher = better) |
+
+Results are saved to `outputs/results/training_metrics.json` after training
+and `outputs/results/prediction_manifest.json` after inference.
 
 ---
 
@@ -204,71 +242,6 @@ pytest tests/ -v
 
 ---
 
-## ⚡ Key Configuration Options (`configs/config.yaml`)
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `model.name` | `srcnn` | `srcnn` or `unet` |
-| `data.patch_size` | `64` | HR patch size in pixels |
-| `data.scale_factor` | `4` | Upscaling factor |
-| `training.epochs` | `100` | Total training epochs |
-| `training.batch_size` | `16` | Batch size |
-| `training.learning_rate` | `1e-4` | Initial learning rate |
-| `training.loss` | `mse` | `mse`, `l1` |
-| `training.amp` | `true` | Mixed precision training |
-
----
-
-## 📊 Evaluation Metrics
-
-| Metric | Description |
-|--------|-------------|
-| **PSNR** | Peak Signal-to-Noise Ratio (higher = better, measured in dB) |
-| **SSIM** | Structural Similarity Index (range [0, 1], higher = better) |
-
----
-
-## 🛣️ Roadmap
-
-- [x] Full SRCNN training validation — **PSNR 35.53 dB ✅**
-- [ ] Full U-Net training validation *(in progress)*
-- [x] Perceptual loss integration — `src/training/perceptual_loss.py` ✅
-- [x] ESRGAN model — `src/models/esrgan.py` ✅
-- [x] SwinIR model — `src/models/swinir.py` ✅
-- [x] GAN-based SR training — `src/training/gan_trainer.py` + `train_gan.py` ✅
-- [x] Multi-band SWIR support — `src/data/multiband_dataset.py` ✅
-- [x] Inference / prediction script — `predict.py` ✅
-- [x] Weights & Biases integration — `src/utils/wandb_logger.py` ✅
-
-### 🚀 GAN Training
-
-```bash
-# Warm-start generator for 5 epochs with pixel loss, then switch to adversarial
-python train_gan.py --pretrain-epochs 5
-```
-
-### 📡 Multi-band SWIR
-
-```bash
-# Generate multi-band patches (bands 0 and 1)
-python -c "
-from src.data.multiband_dataset import build_multiband_hdf5
-from pathlib import Path
-build_multiband_hdf5(Path('data/processed'), Path('data/patches'), 64, 32, 4, bands=[0,1])
-"
-```
-
-### 📊 W&B Tracking
-
-```bash
-pip install wandb
-wandb login
-# Then set logging.use_wandb: true in configs/config.yaml
-python train.py
-```
-
----
-
 ## 📜 License
 
-This project is developed for ISRO research purposes.
+Developed for ISRO research purposes.

@@ -79,13 +79,13 @@ model_training:
     lr_gamma: 0.5
     amp: true
     gradient_clip: 0.5
-    gpu_throttle: 0.005     # 20 ms sleep/batch — UNet hits ~100 % without it
+    gpu_throttle: 0.00     # 20 ms sleep/batch — UNet hits ~100 % without it
 
   usrcn:
     # USRCN adds non-local self-attention, so the forward pass is heavier
     # than SRCNN but lighter than full UNet.  Batch 32 is a safe default.
     # Slightly lower LR than SRCNN for attention stability.
-    epochs: 10
+    epochs: 3
     batch_size: 32
     learning_rate: 5.0e-5
     weight_decay: 1.0e-5
@@ -94,7 +94,7 @@ model_training:
     lr_gamma: 0.5
     amp: true
     gradient_clip: 1.0
-    gpu_throttle: 0.02     # 20 ms sleep/batch
+    gpu_throttle: 0.00     # 20 ms sleep/batch
 
 # ----------------------------------------------------------
 # Loss
